@@ -1,0 +1,6 @@
+subscription_id = "00000000-0000-0000-0000-000000000000"
+location        = "swedencentral"
+name_prefix     = "shared-server"
+vm_size         = "Standard_B2pls_v2"
+os_disk_gb      = 32
+ssh_public_key  = "ssh-ed25519 REPLACE_WITH_PUBLIC_KEY_CONTENT"
