@@ -7,6 +7,8 @@ services:
     security_opt:
       - no-new-privileges:true
     cap_drop: [ALL]
+    # Traefik reads its startup settings from ONE source: a file, command-line flags
+    # or these variables. A single `command:` flag would make it ignore all of them.
     environment:
       TRAEFIK_API_DASHBOARD: 'false'
       TRAEFIK_API_INSECURE: 'false'
@@ -37,6 +39,11 @@ services:
       TRAEFIK_PROVIDERS_DOCKER_ENDPOINT: tcp://socket-proxy:2375
       TRAEFIK_PROVIDERS_DOCKER_EXPOSEDBYDEFAULT: 'false'
       TRAEFIK_PROVIDERS_DOCKER_NETWORK: edge
+      # How long Traefik waits to connect to a container (default 30s). A crashed
+      # container can come back on a new IP, and a connection to the old one waits
+      # for this whole time. Containers here are on the same host and connect in
+      # well under a millisecond, so 2s fails fast and lets a retry pick a live copy.
+      TRAEFIK_SERVERSTRANSPORT_FORWARDINGTIMEOUTS_DIALTIMEOUT: 2s
     ports:
       - '80:8080'
       - '443:8443'
