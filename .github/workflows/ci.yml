@@ -24,6 +24,11 @@ jobs:
       - name: Test buckets-only plan, compute quota and photos app access
         run: terraform test
         working-directory: terraform
+      - run: terraform init -backend=false -lockfile=readonly && terraform validate
+        working-directory: azure
+      - name: Test the Azure VM size, region and login guards
+        run: terraform test
+        working-directory: azure
       - name: Check local and ACME Compose configuration
         working-directory: edge
         run: |
