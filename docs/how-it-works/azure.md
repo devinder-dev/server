@@ -19,7 +19,7 @@ Snap on the VM -> S3 API -> Oracle photos and backups buckets (unchanged)
 | Resource group `shared-server` | Compartment | A folder for every resource below. Deleting it deletes them all. |
 | Virtual network `10.12.0.0/16` and subnet `10.12.1.0/24` | VCN and subnet | The private network the VM sits in. Azure routes it to the internet without a separate gateway. |
 | Network security group | Security list | The cloud firewall. It allows new inbound TCP on 22, 80 and 443. Azure's built-in rules deny all other inbound traffic and allow outbound traffic. |
-| Standard static public IP | VM public IP | The internet address DuckDNS points at. A Standard address accepts nothing until a security group allows it, and it stays the same across reboots. |
+| Standard static public IP | VM public IP | The internet address DuckDNS points at. A Standard address accepts nothing until a security group allows it, and it stays the same across reboots. `terraform destroy` releases it: the next apply gets a new address, and DuckDNS follows once `/etc/duckdns.env` is back. |
 | `shared-server-apps` VM | `shared-server-apps` A1 VM | Ubuntu 24.04 LTS for Arm from Canonical, with a 32 GB Standard SSD. |
 
 The VM boots with the same `cloud-init.yaml` as the Oracle VM. Azure writes the SSH public key for `deploy` instead of Oracle's metadata, and cloud-init gives `deploy` the Docker group and sudo. Azure's Ubuntu image has no catch-all iptables reject, so the port-opening step exits early, as it does on Multipass. Password login is off in both the Azure settings and the sshd settings.
@@ -44,7 +44,7 @@ Azure for Students gives $100 of credit for 12 months without a card. When the c
 | Outbound internet traffic | First 100 GB a month free | $0 for a demo |
 | **Total while running** | about $1.03 a day | **about $31** |
 
-A one-week proof costs about $7. Running non-stop, the credit lasts about three months. After `terraform destroy` nothing is left, so a parked server costs $0. The x86 size `Standard_B2ls_v2` costs $0.0432 an hour, which makes the total about $38 a month.
+A one-week proof costs about $7. Running non-stop, the credit lasts about three months. After `terraform destroy` only `NetworkWatcherRG` is left, which Azure creates by itself and doesn't bill, so a parked server costs $0. The x86 size `Standard_B2ls_v2` costs $0.0432 an hour, which makes the total about $38 a month.
 
 **B-series** VMs are burstable. A B2pls v2 runs steadily at 30% of its 2 vCPUs and saves the unused time as **CPU credits**: one credit is one vCPU at full speed for one minute. It starts with 60, earns 36 an hour and keeps at most 864. At full speed on both vCPUs it spends 120 an hour. A new VM can burst for about 40 minutes. After a quiet day it can burst for about 10 hours. Run load tests after the VM has been up for a day, and read the result with the CPU limit in mind.
 
@@ -62,8 +62,8 @@ terraform apply
 terraform output -json public_ips
 ```
 
-Cloud-init needs a few minutes after apply. Then `ssh deploy@<public IP>` works with the matching private key, and the go-live steps continue as on Oracle.
+Cloud-init needs a few minutes after apply. Then `ssh deploy@<public IP>` works with the matching private key, and the go-live steps continue in Snap's [deployment runbook](https://github.com/devinder-dev/snap/blob/main/docs/deployment.md).
 
 Cloud-init runs only on the first boot, and Azure can apply a new cloud-init file only by rebuilding the VM. Terraform therefore ignores later edits to the file. To rebuild on purpose, run `terraform apply -replace=azurerm_linux_virtual_machine.apps`. That wipes the VM's disk, so restore the database from the Oracle backups bucket afterwards.
 
-To park, check that the nightly backup reached the backups bucket, then run `terraform destroy`. That removes the resource group and everything in it, and the credit stops going down. The Oracle buckets aren't part of this module and stay as they are. To bring the server back, run `terraform apply` and restore from the latest backup.
+To park, first follow the Park steps in Snap's runbook: they stop writes, take and test a final backup, save the private files and clear the DuckDNS record. Then run `terraform destroy`, which removes the resource group and its 8 resources, including the disk, the public IP and the SSH host keys, and the credit stops going down. The Oracle buckets aren't part of this module and stay as they are. To bring the server back, run `terraform apply`. The VM gets a new IP and new host keys: DuckDNS updates itself once its settings file is back, while the Mac's `known_hosts` and Snap's `DEPLOY_KNOWN_HOSTS` need the new key. Then restore from the latest backup.
