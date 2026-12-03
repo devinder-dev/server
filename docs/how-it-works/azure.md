@@ -24,6 +24,8 @@ Snap on the VM -> S3 API -> Oracle photos and backups buckets (unchanged)
 
 The VM boots with the same `cloud-init.yaml` as the Oracle VM. Azure writes the SSH public key for `deploy` instead of Oracle's metadata, and cloud-init gives `deploy` the Docker group and sudo. Azure's Ubuntu image has no catch-all iptables reject, so the port-opening step exits early, as it does on Multipass. Password login is off in both the Azure settings and the sshd settings.
 
+**Why SSH accepts any address.** The deploy from GitHub Actions connects over SSH, and GitHub's runners use many IP ranges that change, so the rule can't list them. sshd accepts keys only and never root, and the CI key can run only the deploy script (`command=` and `restrict` in `authorized_keys`). Bots try passwords on port 22 all day, and every attempt fails. Trivy, the configuration scanner in CI, flags this rule and the open web ports as critical, so `network.tf` carries a written exception for exactly those two checks. The Oracle security list opens the same three ports, but Trivy has no check for Oracle, so it says nothing there.
+
 **Boot diagnostics** keeps the VM's serial log, which shows cloud-init errors when SSH does not answer: `az vm boot-diagnostics get-boot-log -g shared-server -n shared-server-apps`. Azure doesn't bill the managed storage for it.
 
 Two guards run at plan time. The size must be `Standard_B2pls_v2` (Arm) or `Standard_B2ls_v2` (x86), so a typo can't spend the credit on a big VM. The region must be one the subscription's "Allowed resource deployment regions" policy lists, because Azure only checks the policy at apply. The module makes exactly one VM.

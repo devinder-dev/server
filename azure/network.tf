@@ -27,6 +27,12 @@ resource "azurerm_subnet" "public" {
 }
 
 # Azure's built-in rules deny every other inbound connection and allow all outbound traffic.
+#
+# Trivy flags these rules as critical because they accept any address. Both are on purpose:
+# - 80 and 443 are the website, so everyone must reach them.
+# - 22 takes the GitHub Actions deploy, whose runners use many changing IP ranges.
+#   sshd accepts keys only and never root, and the CI key can run only the deploy script.
+#trivy:ignore:AZU-0047 trivy:ignore:AZU-0050
 resource "azurerm_network_security_group" "public" {
   name                = "${var.name_prefix}-public"
   location            = azurerm_resource_group.server.location
