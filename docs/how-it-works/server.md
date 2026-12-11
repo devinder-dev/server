@@ -7,6 +7,7 @@ Mac -> Terraform -> OCI compartment
                      |-- VCN -> public subnet -> apps VM -> cloud-init
                      |-- photos bucket <- photos app user (S3 key) -> group -> policy
                      `-- backups bucket
+Mac -> Terraform -> root compartment -> budget -> alert email at the first 1 SEK of spend
 
 Browser -> internet gateway -> OCI security list -> Ubuntu / Docker -> Traefik
 ```
@@ -23,7 +24,9 @@ Browser -> internet gateway -> OCI security list -> Ubuntu / Docker -> Traefik
 
 - The **backups app user** (`shared-server-backups-app`) has its own group and email (`backups_app_email` in private tfvars). It can create and overwrite a backup object and read or list its versions in the backups bucket. For example, uploading to `snap/postgres.dump` again keeps the older copy as a previous version. The policy grants `OBJECT_CREATE`, `OBJECT_OVERWRITE`, `OBJECT_READ`, and `OBJECT_INSPECT`. Neither `OBJECT_DELETE` nor `OBJECT_VERSION_DELETE` is granted. Create the S3 customer secret key in the Console for the user identified by `terraform -chdir=terraform output -raw backups_app_user`, and store it in the private backup settings on the VM. Count backup versions against the same shared 20 GB. The 14-day lifecycle applies to previous versions, and the current one stays until an administrator removes it.
 
-[OCI Object Storage permissions](https://docs.oracle.com/en-us/iaas/Content/Identity/Reference/objectstoragepolicyreference.htm)
+- A **budget** tracks all spending in the tenancy, including every compartment under the root, and starts again each month. Its **alert rule** emails `budget_alert_email` (private tfvars) once actual spend reaches 1 unit of the account's currency, which is 1 SEK on this tenancy. Budgets always live in the root compartment. They only warn: Oracle checks alert rules once every 24 hours, so a charge can run for up to a day before the email arrives, and nothing stops spending on its own.
+
+[OCI Object Storage permissions](https://docs.oracle.com/en-us/iaas/Content/Identity/Reference/objectstoragepolicyreference.htm) · [OCI Budgets](https://docs.oracle.com/en-us/iaas/Content/Billing/Concepts/budgetsoverview.htm)
 
 ## The free limits
 
@@ -31,10 +34,12 @@ Browser -> internet gateway -> OCI security list -> Ubuntu / Docker -> Traefik
 | --- | --- | --- |
 | A1 compute | 1 OCPU and 4 GB RAM | 1,500 OCPU-hours and 9,000 GB-hours monthly, equivalent to 2 OCPUs and 12 GB running all month |
 | A1 boot disk | 50 GB at Balanced performance | 200 GB total across boot and block volumes in the home region |
-| Object Storage | Two private Standard buckets | 20 GB total and 50,000 API requests a month across the tenancy |
+| Object Storage | Two private Standard buckets | 50,000 API requests a month across the tenancy, plus 20 GB in total on a free tenancy, or 10 GB in each storage tier (Standard, Infrequent Access, Archive) on a paid one |
 | VCN, subnet, route table, security list, gateway and VM IPv4 | One of each | Uses the tenancy's networking limits and the shared outbound transfer allowance of 10 TB per month |
 
 An **OCPU** on Ampere A1 is one Arm CPU core. The `vms` map gives each VM a named entry, such as `apps`. Terraform adds the CPU, memory, and boot disks and rejects totals above 2 OCPUs, 12 GB RAM, or 200 GB. With `apps` at 1 OCPU and 4 GB, a later Relay entry can use at most 1 OCPU and 8 GB if the rest of the tenancy has no A1 usage. Relay's k3s stack can then own ports 80 and 443 on its own IP. Before applying, include existing VMs, retained boot disks, block volumes and storage outside this project in the quota check. Stay inside the free limits during the trial, too.
+
+**A card on file.** A Pay As You Go upgrade keeps the same Always Free allowances, but anything past them is charged to the card instead of refused. Stay inside the limits above, create resources through Terraform only, and treat the budget email as the alarm for a mistake. Before upgrading, check the Console's Tenancy Explorer and Cost Analysis for anything outside Always Free. On 8 December 2026 this tenancy held one VCN and the two buckets, with 0.00 SEK of cost since November.
 
 Oracle can reclaim idle A1 instances. Its seven-day test looks at CPU and memory utilization at the 95th percentile and network utilization. A1 can qualify when all three are below 20%. On a 4 GB VM, 0.8 GB is 20%. If Ubuntu, Docker, and Snap use 1.2 GB, that's about 30%. Treat that as a sizing estimate and check Oracle's memory graph after a week of normal use.
 
@@ -105,7 +110,7 @@ rm "$rendered"
 
 Expect `status: done`. See [The edge](edge.md) for the HTTP test.
 
-When go-live is authorized, the account owner configures the OCI signing key under `~/.oci/`, copies the variables example to `terraform/terraform.tfvars`, and fills in the home region, tenancy, dedicated compartment, and public key. Review `terraform -chdir=terraform plan` and check the Always Free labels and available quota before applying. **State** is Terraform's local record of resource IDs. Keep it private. A **provider lock file** records the downloaded provider version and checksums. Commit `terraform/.terraform.lock.hcl` after generating it. Create the application's S3 customer secret key in the OCI Console for the user named by `terraform -chdir=terraform output photos_app_user`, never for your own user. Oracle shows the secret once. Save it straight into the application's environment file.
+When go-live is authorized, the account owner configures the OCI signing key under `~/.oci/`, copies the variables example to `terraform/terraform.tfvars`, and fills in the home region, tenancy, dedicated compartment, public key, and the three email addresses. Review `terraform -chdir=terraform plan` and check the Always Free labels and available quota before applying. **State** is Terraform's local record of resource IDs. Keep it private. A **provider lock file** records the downloaded provider version and checksums. Commit `terraform/.terraform.lock.hcl` after generating it. Create the application's S3 customer secret key in the OCI Console for the user named by `terraform -chdir=terraform output photos_app_user`, never for your own user. Oracle shows the secret once. Save it straight into the application's environment file.
 
 ### Network and buckets first
 
@@ -132,6 +137,8 @@ apply or when you intend to remove those VMs.
 ## What can go wrong
 
 - `Out of host capacity` means the selected availability domain has no A1 capacity. If the home region has another domain, set `availability_domain_index = 1` in `terraform.tfvars` and review the plan before retrying. Changing domains for an existing VM can replace it. If there is only one domain, retry there later.
+- **A budget alert email arrives.** Something in the tenancy costs money. Open Cost Analysis in the Console, group by service, and remove the resource or bring it back inside Always Free. A plain `terraform -chdir=terraform plan` shows whether Terraform's own resources drifted. Charges for resources made outside Terraform won't appear there.
+- `400-LimitExceeded` saying budgets already exist in the target compartment means the tenancy already has a budget on the root compartment, for example one made in the Console. Oracle allows one budget per target. Import it instead of creating a second one: `oci_budget_budget.tenancy` takes the budget's OCID, and `oci_budget_alert_rule.any_spend` takes `budgets/{budget OCID}/alertRules/{rule OCID}`. The plan should then show only in-place changes. Check the recipients: this tenancy's Console budget had an alert rule with no email address, so it would never have warned anyone.
 - `Attempt to index null value` or `Invalid index` at image selection means no matching Arm image was returned. Query Oracle platform images at tenancy scope. A child-compartment lookup returned no images in the live review. If tenancy scope still returns none, check the region, LTS family, and shape.
 - An authorization error setting bucket expiry can mean the IAM policy is still propagating. The provider account also needs permission to create the policy at the tenancy level. The policy grants the service access only in the server compartment.
 - `400 InvalidParameter` naming `ocid1.compartment.oc1..replace`, or a plan that stops at `compartment_ocid`, means the private `terraform.tfvars` still has the example placeholder. Copy the dedicated compartment's OCID from Oracle.

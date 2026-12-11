@@ -6,7 +6,9 @@ While Oracle has no free Arm capacity in Stockholm, `azure/` creates the same VM
 
 ## Free-only rule
 
-Use Oracle Always Free in the tenancy's home region. Keep the tenancy on the free tier and check the available quota in Oracle before applying, including resources outside this repository. The starting VM uses 1 of 2 OCPUs, 4 of 12 GB RAM, and 50 of 200 GB block storage. The two private buckets share the tenancy's 20 GB of Object Storage and 50,000 monthly requests. Keep those limits during the trial too.
+Use Oracle Always Free in the tenancy's home region, and check the available quota in Oracle before applying, including resources outside this repository. The starting VM uses 1 of 2 OCPUs, 4 of 12 GB RAM, and 50 of 200 GB block storage. The two private buckets share the tenancy's free Object Storage and 50,000 monthly requests. Keep those limits during the trial too.
+
+The tenancy may be upgraded to Pay As You Go, which puts a card on file. Oracle doesn't promise it, but paid tenancies are widely reported to get Arm capacity more easily. The upgrade changes what happens past a limit: a free tenancy refuses, a paid one charges the card. So everything still stays inside Always Free, Terraform rejects VM totals above the free limits, and a budget emails at the first unit of real spend (1 SEK on this tenancy). See [The free limits](docs/how-it-works/server.md#the-free-limits).
 
 The Azure fallback is the one exception. It spends the Azure for Students credit ($100 for 12 months, no card), so it can't charge money. It runs one small VM at about $31 a month, and `terraform destroy` parks it at $0.
 

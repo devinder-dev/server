@@ -37,6 +37,17 @@ variable "backups_app_email" {
   }
 }
 
+variable "budget_alert_email" {
+  type        = string
+  description = "Where Oracle sends the budget alert. Keep it in the private tfvars."
+  sensitive   = true
+
+  validation {
+    condition     = can(regex("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$", var.budget_alert_email)) && !endswith(lower(var.budget_alert_email), "@example.com")
+    error_message = "Set budget_alert_email to a real address you read, not the example placeholder."
+  }
+}
+
 variable "region" {
   type        = string
   description = "The tenancy's commercial OCI home region."

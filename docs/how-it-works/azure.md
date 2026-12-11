@@ -1,6 +1,6 @@
 # The Azure fallback
 
-Since 28 November 2026, Oracle has answered every request for an A1 VM in Stockholm with "Out of host capacity". That means Oracle's Arm machines in the region are full, not that the account is wrong. The `azure/` module creates the same kind of VM in Azure, paid for by the Azure for Students credit. The two Oracle buckets, their app users and their S3 keys stay where they are, and the VM reaches them over the internet as before.
+Since 28 November 2026, Oracle has answered every request for an A1 VM in Stockholm with "Out of host capacity". That means Oracle's Arm machines in the region are full, not that the account is wrong. On 8 December, Oracle's capacity report still showed no room for any A1 size, from 2 OCPUs and 12 GB down to 1 OCPU and 4 GB. The `azure/` module creates the same kind of VM in Azure, paid for by the Azure for Students credit. The two Oracle buckets, their app users and their S3 keys stay where they are, and the VM reaches them over the internet as before.
 
 ```text
 Mac -> Terraform (azure/) -> Azure for Students subscription
