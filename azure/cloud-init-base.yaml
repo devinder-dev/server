@@ -1,0 +1,8 @@
+#cloud-config
+# For a VM whose project sets itself up after the first boot (Relay follows its own runbook).
+# Azure creates the login user from admin_username with the SSH key, and Ubuntu's default
+# user settings give it sudo. This file only closes password and root logins and updates packages.
+ssh_pwauth: false
+disable_root: true
+package_update: true
+package_upgrade: true

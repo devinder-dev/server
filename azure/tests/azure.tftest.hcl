@@ -85,6 +85,52 @@ run "x86_size_uses_the_x86_image" {
   }
 }
 
+run "relay_vm_is_x86_8gb_with_its_own_login_and_base_boot" {
+  command = plan
+
+  variables {
+    name_prefix     = "relay"
+    vm_size         = "Standard_B2s_v2"
+    os_disk_gb      = 64
+    admin_username  = "devinder"
+    cloud_init_file = "cloud-init-base.yaml"
+  }
+
+  assert {
+    condition = (
+      azurerm_linux_virtual_machine.apps.size == "Standard_B2s_v2" &&
+      azurerm_linux_virtual_machine.apps.source_image_reference[0].sku == "server" &&
+      azurerm_linux_virtual_machine.apps.os_disk[0].disk_size_gb == 64 &&
+      azurerm_resource_group.server.name == "relay"
+    )
+    error_message = "Relay's VM must be a B2s_v2 with the x86 image and a 64 GB disk in its own resource group."
+  }
+
+  assert {
+    condition = (
+      azurerm_linux_virtual_machine.apps.admin_username == "devinder" &&
+      one(azurerm_linux_virtual_machine.apps.admin_ssh_key).username == "devinder" &&
+      azurerm_linux_virtual_machine.apps.disable_password_authentication == true
+    )
+    error_message = "Relay's login must be devinder with the SSH key only."
+  }
+
+  assert {
+    condition     = azurerm_linux_virtual_machine.apps.custom_data == filebase64("${path.module}/cloud-init-base.yaml")
+    error_message = "Relay's VM must boot with the base cloud-init file."
+  }
+}
+
+run "root_login_name_is_refused" {
+  command = plan
+
+  variables {
+    admin_username = "root"
+  }
+
+  expect_failures = [var.admin_username]
+}
+
 run "bigger_size_is_refused" {
   command = plan
 

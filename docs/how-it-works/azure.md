@@ -28,7 +28,7 @@ The VM boots with the same `cloud-init.yaml` as the Oracle VM. Azure writes the 
 
 **Boot diagnostics** keeps the VM's serial log, which shows cloud-init errors when SSH does not answer: `az vm boot-diagnostics get-boot-log -g shared-server -n shared-server-apps`. Azure doesn't bill the managed storage for it.
 
-Two guards run at plan time. The size must be `Standard_B2pls_v2` (Arm) or `Standard_B2ls_v2` (x86), so a typo can't spend the credit on a big VM. The region must be one the subscription's "Allowed resource deployment regions" policy lists, because Azure only checks the policy at apply. The module makes exactly one VM.
+Two guards run at plan time. The size must be `Standard_B2pls_v2` (Arm), `Standard_B2ls_v2` (x86) or `Standard_B2s_v2` (x86 with 8 GB, for [Relay](#relays-vm)), so a typo can't spend the credit on a big VM. The region must be one the subscription's "Allowed resource deployment regions" policy lists, because Azure only checks the policy at apply. The module makes exactly one VM per Terraform workspace.
 
 Terraform registers only the two Azure services it uses, Compute and Network. The `subscription_id` in the private `terraform.tfvars` pins every call to the student subscription, whatever the Azure CLI's default is.
 
@@ -67,3 +67,44 @@ Cloud-init needs a few minutes after apply. Then `ssh deploy@<public IP>` works 
 Cloud-init runs only on the first boot, and Azure can apply a new cloud-init file only by rebuilding the VM. Terraform therefore ignores later edits to the file. To rebuild on purpose, run `terraform apply -replace=azurerm_linux_virtual_machine.apps`. That wipes the VM's disk, so restore the database from the Oracle backups bucket afterwards.
 
 To park, first follow the Park steps in Snap's runbook: they stop writes, take and test a final backup, save the private files and clear the DuckDNS record. Then run `terraform destroy`, which removes the resource group and its 8 resources, including the disk, the public IP and the SSH host keys, and the credit stops going down. The Oracle buckets aren't part of this module and stay as they are. To bring the server back, run `terraform apply`. The VM gets a new IP and new host keys: DuckDNS updates itself once its settings file is back, while the Mac's `known_hosts` and Snap's `DEPLOY_KNOWN_HOSTS` need the new key. Then restore from the latest backup.
+
+## Relay's VM
+
+Relay moved here from its old VPS in December 2026, when that subscription ended. It runs k3s with Prometheus, Grafana and Loki, which used 4.3 GB of memory on the old server, so it gets the 8 GB x86 size. Relay's images are built for x86 only. The same module builds it in a second Terraform **workspace**, `relay`. A workspace is a separate state file for the same code, so Relay's resource group `relay` and the shared server's `shared-server` never share a plan, and the shared server's defaults stay as they are.
+
+| Setting | Shared server (default workspace) | Relay (workspace `relay`) |
+| --- | --- | --- |
+| `vm_size` | `Standard_B2pls_v2` | `Standard_B2s_v2`: x86, 2 vCPUs, 8 GB |
+| `os_disk_gb` | 32 | 64 |
+| `admin_username` | `deploy` | `devinder`. Relay's own `deploy` user may only start a release (a forced command), so the login is a different user |
+| `cloud_init_file` | `../cloud-init.yaml` | `cloud-init-base.yaml`: no passwords, no root login, package updates. Relay's runbook does the rest |
+
+Copy `azure/relay.tfvars.example` to `azure/relay.tfvars` and fill it in like the shared server's file. Then:
+
+```sh
+cd azure
+terraform workspace new relay        # the first time; afterwards: terraform workspace select relay
+terraform plan -var-file=relay.tfvars
+terraform apply -var-file=relay.tfvars
+```
+
+The shared server's `terraform.tfvars` loads in every workspace. A plan in `relay` that forgets `-var-file=relay.tfvars` would therefore try to build the shared server under Relay's state. A guard stops it: outside the default workspace, `name_prefix` must equal the workspace name. The same guard makes `terraform test` fail while `relay` is selected, because the tests use the shared server's values. Run the tests in the default workspace, as CI does, and switch back with `terraform workspace select default` after working on Relay.
+
+Before the first `ssh`, compare the host key with the one cloud-init printed at boot: `az vm boot-diagnostics get-boot-log -g relay -n relay-apps`, the ED25519 line between `BEGIN SSH HOST KEY FINGERPRINTS` and `END`. The log comes back as one long line with escaped line breaks, so split it before searching, or the first `SHA256:` found can belong to another key type.
+
+**Checking ports from outside.** On Azure a port that nothing listens on doesn't answer at all, the same as a blocked one. No "connection refused" comes back, so a refused-or-timeout test can't tell them apart. Prove a port is open with a real listener, and prove a port is blocked while something listens on it inside.
+
+Sweden Central list prices, read on 16 December 2026:
+
+| Item | Price | Per month |
+| --- | --- | --- |
+| VM `Standard_B2s_v2` (Linux) | $0.0864 an hour | $63.07 |
+| Standard static public IPv4 | $0.005 an hour | $3.65 |
+| 64 GB Standard SSD (E6) | $4.80 a month | $4.80 |
+| **Total while running** | about $2.35 a day | **about $71.50** |
+
+The rest of the student credit lasts about six weeks with Relay running non-stop, so it runs while it's being shown and is parked between times. A B2s v2 runs steadily at 40% of its 2 vCPUs, starts with 60 CPU credits, earns 48 an hour and keeps at most 1,152. Both vCPUs at full speed spend 120 an hour. On the old server Relay averaged 0.26 cores, about 13% of this VM.
+
+To park Relay, first take and check a final backup with Relay's own runbook. The data lives in its S3 bucket, not on this disk. Then run `terraform destroy -var-file=relay.tfvars` in the `relay` workspace.
+
+[Bsv2 sizes](https://learn.microsoft.com/azure/virtual-machines/sizes/general-purpose/bsv2-series) · [Terraform workspaces](https://developer.hashicorp.com/terraform/language/state/workspaces)
