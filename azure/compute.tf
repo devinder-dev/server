@@ -5,12 +5,13 @@ resource "azurerm_linux_virtual_machine" "apps" {
   size                  = var.vm_size
   network_interface_ids = [azurerm_network_interface.apps.id]
 
-  # Key-only login. Azure writes the key for deploy, and cloud-init gives deploy its groups and sudo.
-  admin_username                  = "deploy"
+  # Key-only login. Azure writes the key for the login user; cloud-init gives it sudo
+  # (and, with the shared server's file, deploy its docker group).
+  admin_username                  = var.admin_username
   disable_password_authentication = true
 
   admin_ssh_key {
-    username   = "deploy"
+    username   = var.admin_username
     public_key = trimspace(var.ssh_public_key)
   }
 

@@ -1,0 +1,9 @@
+# Relay's VM, used in the Terraform workspace "relay" with -var-file=relay.tfvars.
+subscription_id = "00000000-0000-0000-0000-000000000000"
+location        = "swedencentral"
+name_prefix     = "relay"
+vm_size         = "Standard_B2s_v2"
+os_disk_gb      = 64
+admin_username  = "devinder"
+cloud_init_file = "cloud-init-base.yaml"
+ssh_public_key  = "ssh-ed25519 REPLACE_WITH_PUBLIC_KEY_CONTENT"
